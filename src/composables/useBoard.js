@@ -173,6 +173,25 @@ export function useBoard() {
 
   function addReview(form) {
     state.reviews.unshift(createReview(form));
+
+    const relatedRequest = state.requests.find((r) => r.id === form.relatedItemId);
+    if (relatedRequest && relatedRequest.status === 'accepted') {
+      const reviewSummary = calculateItemReviewSummary(
+        state.reviews,
+        relatedRequest.id,
+        relatedRequest.publisher,
+        relatedRequest.acceptedBy,
+      );
+      if (reviewSummary.bothReviewed) {
+        const index = state.requests.findIndex((r) => r.id === relatedRequest.id);
+        if (index !== -1) {
+          state.requests[index] = updateRequestStatus(relatedRequest, 'completed');
+          if (ui.selectedItem?.id === relatedRequest.id) {
+            ui.selectedItem = state.requests[index];
+          }
+        }
+      }
+    }
   }
 
   function getProfile(name) {
