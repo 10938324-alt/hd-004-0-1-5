@@ -34,6 +34,12 @@ export const TASK_STATUS = {
 export const VIEW_MODES = {
   requests: 'requests',
   helpers: 'helpers',
+  myMutualAid: 'myMutualAid',
+};
+
+export const MY_MUTUAL_AID_TABS = {
+  published: 'published',
+  accepted: 'accepted',
 };
 
 export const EMPTY_FILTERS = {

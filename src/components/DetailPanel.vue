@@ -1,6 +1,6 @@
 <script setup>
-import { computed } from 'vue';
-import { MessageCircle, Phone, Star, UserRound, X } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import { HandHeart, MessageCircle, Phone, Star, UserRound, X } from 'lucide-vue-next';
 import { TASK_STATUS } from '../domain/constants';
 import { statusOptions } from '../services/boardService';
 import ReviewForm from './ReviewForm.vue';
@@ -18,24 +18,52 @@ const props = defineProps({
     type: Array,
     required: true,
   },
+  currentUser: {
+    type: String,
+    default: '',
+  },
 });
 
-const emit = defineEmits(['close', 'status-change', 'review']);
+const emit = defineEmits(['close', 'status-change', 'review', 'accept']);
+
+const helperName = ref('');
+const showAcceptInput = ref(false);
 
 const isRequest = computed(() => props.item?.status !== undefined);
+const canAccept = computed(() => isRequest.value && props.item.status === 'open');
+const isAcceptedByMe = computed(() => props.item?.acceptedBy === props.currentUser);
+const acceptedByProfile = computed(() => {
+  if (!props.item?.acceptedBy || !props.getProfile) return null;
+  return props.getProfile(props.item.acceptedBy);
+});
+
+const reviewTargetName = computed(() => {
+  if (!props.item?.publisher || !props.item?.acceptedBy) {
+    return props.item?.publisher || '';
+  }
+  if (props.currentUser === props.item.publisher) {
+    return props.item.acceptedBy;
+  }
+  return props.item.publisher;
+});
+
 const detailRows = computed(() => {
   if (!props.item) {
     return [];
   }
 
   if (isRequest.value) {
-    return [
+    const rows = [
       ['任务类型', props.item.type],
       ['所在区域', props.item.area],
       ['期望完成时间', props.item.expectedTime],
       ['互助方式', props.item.exchange],
       ['联系方式', props.item.contact],
     ];
+    if (props.item.acceptedBy) {
+      rows.push(['接单人', props.item.acceptedBy]);
+    }
+    return rows;
   }
 
   return [
@@ -45,6 +73,18 @@ const detailRows = computed(() => {
     ['联系方式', props.item.contact],
   ];
 });
+
+function acceptTask() {
+  if (props.currentUser) {
+    emit('accept', props.item.id, props.currentUser);
+    showAcceptInput.value = false;
+    helperName.value = '';
+  } else if (helperName.value.trim()) {
+    emit('accept', props.item.id, helperName.value.trim());
+    showAcceptInput.value = false;
+    helperName.value = '';
+  }
+}
 </script>
 
 <template>
@@ -95,7 +135,59 @@ const detailRows = computed(() => {
       </section>
 
       <section v-if="isRequest" class="detail-section">
-        <h3>任务状态</h3>
+        <div class="detail-title">
+          <h3>任务状态</h3>
+          <span v-if="isAcceptedByMe" class="status-chip accepted">我已接单</span>
+        </div>
+
+        <div v-if="canAccept" class="accept-section">
+          <div v-if="!showAcceptInput && !currentUser" class="accept-prompt">
+            <button
+              class="secondary-button compact-button"
+              type="button"
+              @click="showAcceptInput = true"
+            >
+              <HandHeart :size="16" />
+              我要接单
+            </button>
+          </div>
+          <div v-else-if="!showAcceptInput && currentUser" class="accept-prompt">
+            <button
+              class="secondary-button compact-button"
+              type="button"
+              @click="acceptTask"
+            >
+              <HandHeart :size="16" />
+              以「{{ currentUser }}」身份接单
+            </button>
+          </div>
+          <div v-else class="accept-form">
+            <input
+              v-model="helperName"
+              placeholder="输入你的称呼"
+              @keyup.enter="acceptTask"
+            />
+            <div class="accept-actions">
+              <button class="primary-button compact-button" type="button" @click="acceptTask">
+                确认接单
+              </button>
+              <button
+                class="compact-button"
+                type="button"
+                style="background: var(--surface-soft); color: var(--muted);"
+                @click="showAcceptInput = false"
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="item.acceptedBy" class="accepted-info">
+          <span class="muted">接单人：</span>
+          <strong>{{ item.acceptedBy }}</strong>
+        </div>
+
         <div class="status-actions">
           <button
             v-for="option in statusOptions()"
@@ -131,7 +223,7 @@ const detailRows = computed(() => {
         </div>
         <p v-else class="muted">暂无评价。</p>
 
-        <ReviewForm :target-name="item.publisher" :related-item-id="item.id" @submit="$emit('review', $event)" />
+        <ReviewForm :target-name="reviewTargetName" :related-item-id="item.id" @submit="$emit('review', $event)" />
       </section>
     </template>
   </aside>

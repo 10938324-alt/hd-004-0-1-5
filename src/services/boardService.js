@@ -45,11 +45,41 @@ export function createReview(form) {
   };
 }
 
-export function updateRequestStatus(request, status) {
-  return {
+export function updateRequestStatus(request, status, acceptedBy = null) {
+  const updates = {
     ...request,
     status,
     updatedAt: new Date().toISOString(),
+  };
+  if (acceptedBy) {
+    updates.acceptedBy = acceptedBy;
+  }
+  return updates;
+}
+
+export function getReviewsForItem(reviews, itemId) {
+  return reviews.filter((review) => review.relatedItemId === itemId);
+}
+
+export function calculateItemReviewSummary(reviews, itemId, publisher, acceptedBy) {
+  const itemReviews = getReviewsForItem(reviews, itemId);
+  const publisherReview = itemReviews.find((r) => r.targetName === publisher);
+  const helperReview = itemReviews.find((r) => r.targetName === acceptedBy);
+
+  return {
+    hasPublisherReview: !!publisherReview,
+    hasHelperReview: !!helperReview,
+    publisherRating: publisherReview?.rating ?? null,
+    helperRating: helperReview?.rating ?? null,
+    publisherReviewContent: publisherReview?.content ?? '',
+    helperReviewContent: helperReview?.content ?? '',
+    publisherReviewFrom: publisherReview?.fromName ?? '',
+    helperReviewFrom: helperReview?.fromName ?? '',
+    bothReviewed: !!publisherReview && !!helperReview,
+    averageRating:
+      publisherReview && helperReview
+        ? (publisherReview.rating + helperReview.rating) / 2
+        : publisherReview?.rating ?? helperReview?.rating ?? null,
   };
 }
 

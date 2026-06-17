@@ -1,8 +1,9 @@
-import { computed, reactive, watch } from 'vue';
-import { EMPTY_FILTERS, VIEW_MODES } from '../domain/constants';
+import { computed, reactive, ref, watch } from 'vue';
+import { EMPTY_FILTERS, MY_MUTUAL_AID_TABS, TASK_STATUS, VIEW_MODES } from '../domain/constants';
 import {
   buildLeaderboard,
   buildUserProfiles,
+  calculateItemReviewSummary,
   createHelper,
   createRequest,
   createReview,
@@ -11,13 +12,42 @@ import {
 } from '../services/boardService';
 import { loadBoardState, saveBoardState } from '../services/storage';
 
+const CURRENT_USER_KEY = 'neighbor-help-board:currentUser';
+
+function loadCurrentUser() {
+  try {
+    return localStorage.getItem(CURRENT_USER_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveCurrentUser(name) {
+  try {
+    localStorage.setItem(CURRENT_USER_KEY, name);
+  } catch {
+    // ignore
+  }
+}
+
 export function useBoard() {
   const state = reactive(loadBoardState());
+  const currentUser = ref(loadCurrentUser());
+  const myMutualAidTab = ref(MY_MUTUAL_AID_TABS.published);
+  const expandedReviewCards = reactive(new Set());
   const ui = reactive({
     mode: VIEW_MODES.requests,
     filters: { ...EMPTY_FILTERS },
     selectedItem: null,
   });
+
+  watch(
+    currentUser,
+    (newUser) => {
+      saveCurrentUser(newUser);
+    },
+    { immediate: true },
+  );
 
   watch(
     state,
@@ -31,6 +61,91 @@ export function useBoard() {
   const filteredHelpers = computed(() => filterByTypeAndArea(state.helpers, ui.filters));
   const profiles = computed(() => buildUserProfiles(state));
   const leaderboard = computed(() => buildLeaderboard(profiles.value));
+
+  const myPublishedRequests = computed(() =>
+    state.requests.filter((r) => r.publisher === currentUser.value),
+  );
+
+  const myAcceptedRequests = computed(() =>
+    state.requests.filter((r) => r.acceptedBy === currentUser.value),
+  );
+
+  const myPublishedByStatus = computed(() => ({
+    open: myPublishedRequests.value.filter((r) => r.status === 'open'),
+    accepted: myPublishedRequests.value.filter((r) => r.status === 'accepted'),
+    completed: myPublishedRequests.value.filter((r) => r.status === 'completed'),
+  }));
+
+  const myAcceptedByStatus = computed(() => ({
+    open: myAcceptedRequests.value.filter((r) => r.status === 'open'),
+    accepted: myAcceptedRequests.value.filter((r) => r.status === 'accepted'),
+    completed: myAcceptedRequests.value.filter((r) => r.status === 'completed'),
+  }));
+
+  const myMutualAidStats = computed(() => {
+    const publishedCount = myPublishedRequests.value.length;
+    const acceptedCount = myAcceptedRequests.value.length;
+    const totalCompleted =
+      myPublishedRequests.value.filter((r) => r.status === 'completed').length +
+      myAcceptedRequests.value.filter((r) => r.status === 'completed').length;
+    const totalTasks = publishedCount + acceptedCount;
+    const completionRate = totalTasks > 0 ? (totalCompleted / totalTasks) * 100 : 0;
+
+    const myReviews = state.reviews.filter(
+      (r) => r.targetName === currentUser.value,
+    );
+    const averageRating =
+      myReviews.length > 0
+        ? myReviews.reduce((sum, r) => sum + r.rating, 0) / myReviews.length
+        : 0;
+
+    return {
+      publishedCount,
+      acceptedCount,
+      completionRate,
+      averageRating,
+      completedCount: totalCompleted,
+      reviewCount: myReviews.length,
+    };
+  });
+
+  function getItemReviewSummary(item) {
+    return calculateItemReviewSummary(
+      state.reviews,
+      item.id,
+      item.publisher,
+      item.acceptedBy,
+    );
+  }
+
+  function toggleReviewCard(itemId) {
+    if (expandedReviewCards.has(itemId)) {
+      expandedReviewCards.delete(itemId);
+    } else {
+      expandedReviewCards.add(itemId);
+    }
+  }
+
+  function isReviewCardExpanded(itemId) {
+    return expandedReviewCards.has(itemId);
+  }
+
+  function setCurrentUser(name) {
+    currentUser.value = name.trim();
+  }
+
+  function acceptRequest(requestId, helperName) {
+    const index = state.requests.findIndex((r) => r.id === requestId);
+    if (index === -1) return;
+    state.requests[index] = updateRequestStatus(
+      state.requests[index],
+      'accepted',
+      helperName,
+    );
+    if (ui.selectedItem?.id === requestId) {
+      ui.selectedItem = state.requests[index];
+    }
+  }
 
   function addRequest(form) {
     const request = createRequest(form);
@@ -82,10 +197,17 @@ export function useBoard() {
   return {
     state,
     ui,
+    currentUser,
+    myMutualAidTab,
     filteredRequests,
     filteredHelpers,
     profiles,
     leaderboard,
+    myPublishedRequests,
+    myAcceptedRequests,
+    myPublishedByStatus,
+    myAcceptedByStatus,
+    myMutualAidStats,
     addRequest,
     addHelper,
     setRequestStatus,
@@ -93,5 +215,10 @@ export function useBoard() {
     getProfile,
     getReviewsFor,
     resetFilters,
+    getItemReviewSummary,
+    toggleReviewCard,
+    isReviewCardExpanded,
+    setCurrentUser,
+    acceptRequest,
   };
 }
